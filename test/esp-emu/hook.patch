@@ -1,0 +1,30 @@
+Hooks the test component into a copy of the firmware. Applied by build.sh; never applied to the project itself.
+--- a/main/CMakeLists.txt
++++ b/main/CMakeLists.txt
+@@ -7,7 +7,7 @@
+                             "HttpConfigApi.cpp"
+                     INCLUDE_DIRS "."
+                     PRIV_REQUIRES asio spdlog nvs_flash esp_wifi pthread usb usbipdcpp
+-                                 console esp_http_server esp_driver_uart
++                                 console esp_http_server esp_driver_uart emu_test
+                     EMBED_FILES "web/index.html")
+ 
+ target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-missing-field-initializers)
+--- a/main/esp32_usbipdcpp.cpp
++++ b/main/esp32_usbipdcpp.cpp
+@@ -25,6 +25,7 @@
+ #include "WifiConfigManager.h"
+ #include "WifiConnection.h"
+ 
++extern "C" void emu_eth_start(void);
+ using namespace std;
+ 
+ constexpr const char *TAG = "tcpip_test";
+@@ -109,6 +110,7 @@
+     }
+ 
+     init_usb_host();
++    emu_eth_start();
+ }
+ 
+ using namespace usbipdcpp;
