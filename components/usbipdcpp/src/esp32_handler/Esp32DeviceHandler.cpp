@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <esp_idf_version.h>
 #include <esp_log.h>
 
 #include "usbipdcpp/Session.h"
@@ -32,6 +33,18 @@ void log_heap_diag(const char *tag) {
                 heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL),
                 heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
                 heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+}
+
+// Requires a halted, non-control endpoint. The IDF call does not exist before v5.5.7; there the
+// host toggle cannot be resynced and this does nothing.
+esp_err_t reset_host_data_toggle(usb_device_handle_t dev, uint8_t ep_addr) {
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 7)
+    return usb_host_endpoint_reset_data_toggle(dev, ep_addr);
+#else
+    (void) dev;
+    (void) ep_addr;
+    return ESP_OK;
+#endif
 }
 
 } // anonymous namespace
@@ -645,16 +658,29 @@ int usbipdcpp::Esp32DeviceHandler::tweak_clear_halt_cmd(const SetupPacket &setup
     auto target_endp = setup_packet.index;
     SPDLOG_INFO("tweak_clear_halt_cmd");
 
-    // 清 ESP32 内部 pipe 状态（HALTED → ACTIVE）
-    auto err = usb_host_endpoint_clear(native_handle, target_endp);
-    if (err != ESP_OK) [[unlikely]] {
-        SPDLOG_ERROR("tweak_clear_halt_cmd usb_host_endpoint_clear error: {}", esp_err_to_name(err));
-        return err;
+    // Clients may clear endpoints that are not halted (usb_clear_halt() in many drivers), but
+    // usb_host_endpoint_clear() only accepts HALTED pipes: halt first (no-op if already halted).
+    // CLEAR_FEATURE(ENDPOINT_HALT) also resets the device's data toggle, so the host side must follow.
+    const bool is_ep0 = (target_endp & 0x7F) == 0;
+    if (!is_ep0) {
+        auto halt_err = usb_host_endpoint_halt(native_handle, target_endp);
+        if (halt_err != ESP_OK) [[unlikely]] {
+            SPDLOG_ERROR("tweak_clear_halt_cmd usb_host_endpoint_halt error: {}", esp_err_to_name(halt_err));
+            return halt_err;
+        }
     }
-    // 同步发送 CLEAR_FEATURE 给设备，设备端也清除 STALL
-    err = sync_control_transfer(setup_packet);
+    auto err = sync_control_transfer(setup_packet);
     if (err != ESP_OK) [[unlikely]] {
         SPDLOG_ERROR("tweak_clear_halt_cmd sync_control_transfer error: {}", esp_err_to_name(err));
+    }
+    if (!is_ep0) {
+        if (err == ESP_OK) {
+            err = reset_host_data_toggle(native_handle, target_endp);
+        }
+        auto clear_err = usb_host_endpoint_clear(native_handle, target_endp);
+        if (err == ESP_OK) {
+            err = clear_err;
+        }
     }
     SPDLOG_DEBUG("tweak_clear_halt_cmd done: endp {}", target_endp);
     return err; // 返回 0 表示成功，正数表示错误
@@ -745,6 +771,21 @@ int usbipdcpp::Esp32DeviceHandler::tweak_set_interface_cmd(const SetupPacket &se
 
 int usbipdcpp::Esp32DeviceHandler::tweak_set_configuration_cmd(const SetupPacket &setup_packet) {
     SPDLOG_DEBUG("tweak_set_configuration_cmd");
+
+    // SET_CONFIGURATION (sent on every attach) resets all device data toggles to DATA0, even for the
+    // current configuration. The host pipes live as long as the interface claim, so resync them too.
+    for (const auto &intf: handle_device.interfaces) {
+        for (const auto &ep: intf.current_endpoints()) {
+            if (ep.attributes != static_cast<std::uint8_t>(EndpointAttributes::Bulk) &&
+                ep.attributes != static_cast<std::uint8_t>(EndpointAttributes::Interrupt)) {
+                continue;
+            }
+            if (usb_host_endpoint_halt(native_handle, ep.address) == ESP_OK) {
+                reset_host_data_toggle(native_handle, ep.address);
+                usb_host_endpoint_clear(native_handle, ep.address);
+            }
+        }
+    }
 
     // 不可以set_configuration，会device_busy
     // usbipd-libusb 返回 -1，表示不处理这个命令，继续正常提交 transfer
@@ -1018,11 +1059,12 @@ void usbipdcpp::Esp32DeviceHandler::transfer_callback(usb_transfer_t *trx) {
         // 的 USB_TRANSFER_FLAG_* 只有 ZERO_PACK 一个（ESP-IDF v5.5），没有对应
         // 标志，只能比较长度自己实现；期望长度在 receive_urb 里按传输类型取
         // （控制为 wLength，其余为原始 buffer 长度）
-        usb_transfer_status_t effective_status = trx->status;
-        if (effective_status == USB_TRANSFER_STATUS_COMPLETED && cb->short_not_ok &&
+        // Linux HCDs report this as -EREMOTEIO; -EPIPE means STALL and makes usb-storage clear a halt.
+        int urb_status = trxstat2error(trx->status);
+        if (trx->status == USB_TRANSFER_STATUS_COMPLETED && cb->short_not_ok &&
             cb->transfer_type != USB_TRANSFER_TYPE_ISOCHRONOUS &&
             actual_length < cb->expected_length) {
-            effective_status = USB_TRANSFER_STATUS_ERROR;
+            urb_status = -121; // -EREMOTEIO
         }
 
         // 统计 ISO 传输中失败的包数（协议 RET_SUBMIT 的 error_count 字段；
@@ -1043,7 +1085,7 @@ void usbipdcpp::Esp32DeviceHandler::transfer_callback(usb_transfer_t *trx) {
             LATENCY_TRACK_END_MSG(*handler->responder->latency_tracker(), cb->unlink_cmd_seqnum, "被unlink");
             handler->responder->enqueue_ret_unlink(
                     UsbIpResponse::UsbIpRetUnlink::create_ret_unlink(
-                            cb->unlink_cmd_seqnum, trxstat2error(effective_status)));
+                            cb->unlink_cmd_seqnum, urb_status));
             cb->transfer.reset();
         }
         else {
@@ -1055,18 +1097,18 @@ void usbipdcpp::Esp32DeviceHandler::transfer_callback(usb_transfer_t *trx) {
                     // 协议要求 ISO 不分方向都返回 number_of_packets 个描述符，且
                     // 描述符 actual_length 之和必须等于 header 的 actual_length
                     ret = UsbIpResponse::UsbIpRetSubmit::create_ret_submit(
-                            cb->seqnum, trxstat2error(effective_status), actual_length,
+                            cb->seqnum, urb_status, actual_length,
                             0, trx->num_isoc_packets, std::move(cb->transfer));
                 }
                 else {
                     ret = UsbIpResponse::UsbIpRetSubmit::create_ret_submit_with_status_and_no_data(
-                            cb->seqnum, trxstat2error(effective_status), actual_length);
+                            cb->seqnum, urb_status, actual_length);
                     cb->transfer.reset();
                 }
             }
             else {
                 ret = UsbIpResponse::UsbIpRetSubmit::create_ret_submit(
-                        cb->seqnum, trxstat2error(effective_status),
+                        cb->seqnum, urb_status,
                         actual_length, 0, trx->num_isoc_packets,
                         std::move(cb->transfer));
             }
