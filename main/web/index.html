@@ -91,7 +91,7 @@ button.mini{width:auto;margin:0;padding:4px 12px;font-size:12px;border-radius:6p
 .statusbar .tag.ap{background:var(--warn-bg);color:var(--warn)}
 /* SSID 和 IP 各占一行：flex-basis:100% 让它们各自独占整行（其后的元素被挤到
    下一行），min-width:0 允许压到比自身内容窄，超长时省略号才会生效 */
-.statusbar #ssid_val,.statusbar #ip_val{flex-basis:100%;min-width:0}
+.statusbar #ssid_val,.statusbar #ip_val,.statusbar #eth_val{flex-basis:100%;min-width:0}
 .statusbar .ellipsis{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .statusbar .spacer{flex:1}
 /* 拉不到状态时整条变淡：显示的还是上一次的值，别让它看着像实时数据 */
@@ -177,6 +177,7 @@ th:last-child,td:last-child{text-align:right}
     <button type="button" id="langbtn" class="langbtn" data-i18n="lang_btn" onclick="toggleLang()"></button>
     <span id="ssid_val" class="ellipsis">—</span>
     <span id="ip_val" class="mono">—</span>
+    <span id="eth_val" class="mono" style="display:none"></span>
   </div>
 
   <nav class="tabs">
@@ -305,6 +306,7 @@ const I18N = {
         not_connected: '未连接',
         no_device_status: '无法连接设备',
         ssid_unset: '（未配置）',
+        ethernet: '以太网',
         ap_running: '配网热点运行中',
         banner_pre: '设备已开启配网热点 ',
         banner_post: '。在下面填好 WiFi 名称和密码并保存，连上后此热点会自动关闭。',
@@ -418,6 +420,7 @@ const I18N = {
         not_connected: 'Not connected',
         no_device_status: 'Cannot reach the board',
         ssid_unset: '(not configured)',
+        ethernet: 'Ethernet',
         ap_running: 'Setup AP running',
         banner_pre: 'The board is running its setup hotspot ',
         banner_post: '. Enter the WiFi name and password below and save; the hotspot closes automatically once connected.',
@@ -716,9 +719,9 @@ function renderStatus(j) {
     // 未连接但热点在跑 = 用户正在配网，是正常状态；用橙色跟故障的红区分开
     // （三种颜色定义在 CSS 的 #dot.on/.warn/.err 里）
     document.getElementById('dot').className =
-        j.connected ? 'on' : (j.ap_active ? 'warn' : 'err');
+        (j.connected || j.eth_connected) ? 'on' : (j.ap_active ? 'warn' : 'err');
     document.getElementById('st_val').textContent =
-        t(j.connected ? 'connected' : (j.ap_active ? 'not_connected_ap' : 'not_connected'));
+        t((j.connected || j.eth_connected) ? 'connected' : (j.ap_active ? 'not_connected_ap' : 'not_connected'));
     // SSID/IP 显示"此刻真正能用的入口"：连着 WiFi 就是连的哪条、IP 多少；
     // 只开热点时，配置里存的那个 WiFi 名并没连上，摆着只会让人以为连着，
     // 换成热点名和热点地址——那才是此刻能连上设备的东西
@@ -727,6 +730,16 @@ function renderStatus(j) {
         shown_name = j.ap_ssid;
         shown_ip = AP_ADDR;
     }
+    else if (!j.connected && j.eth_connected) {
+        // 只有网线在线：同理，不摆那个没连上的 WiFi 名
+        shown_name = t('ethernet');
+        shown_ip = j.eth_ip;
+    }
+    // WiFi/热点与网线同时在线：两个地址都能用，网线的另起一行
+    const eth_extra = j.eth_connected && (j.connected || j.ap_active);
+    const eth_val = document.getElementById('eth_val');
+    eth_val.style.display = eth_extra ? '' : 'none';
+    eth_val.textContent = eth_extra ? t('ethernet') + ' ' + j.eth_ip : '';
     document.getElementById('ssid_val').textContent = shown_name || t('ssid_unset');
     // 悬停仍给全名：SSID 独占一行后基本不会截断，但极窄屏下仍可能被压
     document.getElementById('ssid_val').title = shown_name || '';

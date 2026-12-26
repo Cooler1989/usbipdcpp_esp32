@@ -11,6 +11,7 @@
 #include <esp_pthread.h>
 #include <esp_wifi.h>
 
+#include "EthernetConnection.h"
 #include "WifiConfigManager.h"
 #include "sdkconfig.h"
 
@@ -76,9 +77,6 @@ void WifiConnection::event_handler(void *arg, esp_event_base_t event_base,
 
 esp_err_t WifiConnection::start()
 {
-    ESP_ERROR_CHECK(esp_netif_init());
-
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
     if (esp_netif_create_default_wifi_sta() == nullptr) {
         // 没有 netif 就没有 IP 可取（ip_str 按 WIFI_STA_DEF 查），
         // 连接判定和状态展示会一路空着，直接失败好过带病运行
@@ -226,6 +224,13 @@ esp_err_t WifiConnection::start()
             if (ap_stop_requested_.load() && disable_provisioning_ap()) {
                 ap_stop_requested_.store(false);
             }
+            // 有线网络可用时不需要救急热点（设备能从有线侧管理），开着的也关掉；
+            // 拔线后重新计满超时才会再开。用户指定 AP 模式时不受影响
+            if (EthernetConnection::instance().is_connected() &&
+                WifiConfigManager::instance().hold_fallback_ap()) {
+                disable_provisioning_ap();
+                continue;
+            }
             if (!ap_active_.load() &&
                 WifiConfigManager::instance().should_start_provisioning_ap()) {
                 enable_provisioning_ap();
@@ -357,7 +362,7 @@ bool WifiConnection::disable_provisioning_ap()
     // 真关掉了：复位"只报一次"的标记，下次再失败时还能重新看到
     ap_stop_error_logged_.store(false);
     ap_active_.store(false);
-    ESP_LOGI(TAG, "STA 已连上，配网热点已关闭");
+    ESP_LOGI(TAG, "网络已连通，配网热点已关闭");
     return true;
 }
 

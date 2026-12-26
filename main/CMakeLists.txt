@@ -3,10 +3,11 @@
 idf_component_register(SRCS "esp32_usbipdcpp.cpp"
                             "WifiConfigManager.cpp"
                             "WifiConnection.cpp"
+                            "EthernetConnection.cpp"
                             "ConfigConsole.cpp"
                             "HttpConfigApi.cpp"
                     INCLUDE_DIRS "."
-                    PRIV_REQUIRES asio spdlog nvs_flash esp_wifi pthread usb usbipdcpp
+                    PRIV_REQUIRES asio spdlog nvs_flash esp_wifi esp_eth pthread usb usbipdcpp
                                  console esp_http_server esp_driver_uart
                     EMBED_FILES "web/index.html")
 

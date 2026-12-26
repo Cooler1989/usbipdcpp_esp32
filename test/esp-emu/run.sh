@@ -7,8 +7,8 @@ T=$(cd "$(dirname "$0")" && pwd); W=$T/work; P=${BASE_PORT:-3240}
 pids=(); trap 'kill "${pids[@]}" 2>/dev/null' EXIT
 start(){ # tag offset
   "$T/emu.sh" "$1" $((P+$2)) $((18080+$2)) $((5556+$2)) 600 & pids+=($!)
-  for _ in $(seq 120); do grep -qs 'ETH got ip' "$W/$1.out" && { sleep 1; return 0; }; kill -0 $! 2>/dev/null || break; sleep .5; done
-  echo "FAIL  emulator '$1' did not come up, see $W/$1.out"; return 1
+  PORT=$((P+$2)) python3 "$T/client/usbip_client.py" && return 0
+  echo "FAIL  emulator '$1' did not serve a device within 60 s, see $W/$1.out"; return 1
 }
 proto(){ start proto 0 && PORT=$P timeout 180 python3 "$T/client/proto.py"; }
 kernel(){

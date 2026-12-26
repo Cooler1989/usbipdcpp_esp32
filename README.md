@@ -22,6 +22,7 @@ English | [中文](README-zh.md)
 - 🛡️ **Robust Connection Handling** - Automatic cleanup when devices are unplugged during active sessions
 - 🖥️ **Runtime WiFi Configuration** - Change WiFi over a web UI or a dedicated serial console; credentials persist in NVS across reboots — no recompilation needed
 - 📡 **Provisioning AP** - When it cannot reach WiFi, the device raises its own hotspot; connect a phone/laptop, open `http://192.168.4.1/` and configure — no serial adapter needed
+- 🔗 **Wired Ethernet (ESP32-P4)** - Plug in a cable and the device gets its address by DHCP; works alongside WiFi or without it
 - 📊 **Device Status Panel** - Web UI and serial console list attached devices (busid, VID:PID, remote-client usage)
 
 ## 📋 Requirements
@@ -82,6 +83,14 @@ Navigate to `Usbipdcpp WiFi Configuration` and set `Usbipd WiFi SSID` / `Usbipd 
 
 **Option B — configure at runtime after flashing** via the web UI or the dedicated serial console (no recompile needed, credentials persist in NVS across reboots). See the *Management & Configuration* section below.
 
+**Wired Ethernet (ESP32-P4 only)** needs no configuration: it is on by default, uses DHCP, and prints its address in the boot log. `wifi_show` on the serial console also shows it. The default pins match the ESP32-P4-Function-EV-Board and boards wired the same way, such as the Waveshare ESP32-P4-ETH, with an IP101 PHY:
+
+| MDC | MDIO | PHY reset | REF_CLK (in) | TX_EN | TXD0 | TXD1 | CRS_DV | RXD0 | RXD1 |
+|-----|------|-----------|--------------|-------|------|------|--------|------|------|
+| 31 | 52 | 51 | 50 | 49 | 34 | 35 | 28 | 29 | 30 |
+
+MDC, MDIO, the reset pin and the PHY address can be changed under `Usbipdcpp Ethernet Configuration` in `menuconfig`. On a P4 board without Ethernet the firmware logs a warning and carries on; turn the option off if you use these GPIOs for something else.
+
 ### 3. Build and Flash
 
 ```bash
@@ -133,11 +142,11 @@ While the provisioning hotspot is running, a banner appears at the top; on narro
 
 The UI comes in Chinese and English: it follows the browser language on first open, and the button at the right end of the status bar switches it (the choice is remembered in the browser).
 
-REST API: `GET /api/status` (connection state + config-port GPIOs + hotspot state and work mode), `GET /api/devices` (device list), `POST /api/wifi` (form-urlencoded `ssid=..&password=..`; waits for the connection result — `{"ok":true,"ip":..}` and saved on success, `{"ok":false,"code":..}` and not saved on failure), `POST /api/ap` (same fields, sets the provisioning hotspot name/password), `POST /api/mode` (`mode=sta|ap` switches the work mode immediately). Errors always come back as a machine-readable `code` (the human-readable text is produced by the web UI in the visitor's language — see the `err_*` entries in `main/web/index.html`).
+REST API: `GET /api/status` (connection state + config-port GPIOs + hotspot state and work mode; `connected`/`ip` describe WiFi, `eth_connected`/`eth_ip` wired Ethernet), `GET /api/devices` (device list), `POST /api/wifi` (form-urlencoded `ssid=..&password=..`; waits for the connection result — `{"ok":true,"ip":..}` and saved on success, `{"ok":false,"code":..}` and not saved on failure), `POST /api/ap` (same fields, sets the provisioning hotspot name/password), `POST /api/mode` (`mode=sta|ap` switches the work mode immediately). Errors always come back as a machine-readable `code` (the human-readable text is produced by the web UI in the visitor's language — see the `err_*` entries in `main/web/index.html`).
 
 ### Provisioning AP (configure without a serial adapter)
 
-In the default **STA work mode**, if the device fails to reach WiFi for **30 seconds** straight after boot (wrong password, router gone, moved elsewhere), it raises its own provisioning hotspot. The STA side keeps retrying in the background — the hotspot is temporary and **shuts down automatically once WiFi connects**, returning to plain STA.
+In the default **STA work mode**, if the device fails to reach WiFi for **30 seconds** straight after boot (wrong password, router gone, moved elsewhere), it raises its own provisioning hotspot. While wired Ethernet has an address, this hotspot stays off (and closes if it was open); it can appear again 30 seconds after the cable is unplugged. The STA side keeps retrying in the background — the hotspot is temporary and **shuts down automatically once WiFi connects**, returning to plain STA.
 
 Connect a phone/laptop to that hotspot (default `usbipd-setup` / `12345678`; change the defaults via Kconfig `USBIPD_AP_SSID` / `USBIPD_AP_PASSWORD`), open `http://192.168.4.1/` and you get the same management page: a banner at the top says you are in provisioning mode, fill in the WiFi name/password and save. Once connected, the hotspot disappears — use the new IP from then on.
 

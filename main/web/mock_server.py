@@ -40,6 +40,9 @@ state = {
     "ap_auth": True,
     "wifi_auth": True,
     "work_mode": "sta",
+    # 只插网线的样子：connected 改 False，这两项改 True / "192.168.1.101"
+    "eth_connected": False,
+    "eth_ip": "",
 }
 devices = {
     "devices": [

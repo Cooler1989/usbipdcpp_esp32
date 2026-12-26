@@ -19,6 +19,7 @@
 #include <spdlog/pattern_formatter.h>
 
 #include "esp32_handler/Esp32Server.h"
+#include "EthernetConnection.h"
 #include "WifiConfigManager.h"
 #include "WifiConnection.h"
 #include "sdkconfig.h"
@@ -383,6 +384,10 @@ int cmd_wifi_show(int argc, char **argv)
     printf("密码: %s\n", manager.password().empty() ? "<空（开放网络）>" : "********");
     printf("连接状态: %s\n", manager.is_connected() ? "已连接" : "未连接");
     printf("IP: %s\n", ip.empty() ? "<无>" : ip.c_str());
+#if CONFIG_USBIPD_ETH_ENABLE
+    const std::string eth_ip = EthernetConnection::instance().ip_str();
+    printf("以太网: %s\n", eth_ip.empty() ? "未连接" : eth_ip.c_str());
+#endif
     // 配网热点：连不上时用户最需要知道的两件事——热点叫什么、开没开
     printf("配网热点: %s（%s）\n", manager.ap_ssid().c_str(),
            WifiConnection::instance().is_ap_active() ? "运行中，浏览器访问 http://192.168.4.1/"
@@ -457,7 +462,7 @@ int cmd_about(int argc, char **argv)
     }
     printf(
             "usbipdcpp_esp32：ESP32 上的 USB/IP 服务器固件。\n"
-            "把插在 ESP32 USB Host 口上的 USB 设备（键鼠/存储/串口等）经 WiFi 网络\n"
+            "把插在 ESP32 USB Host 口上的 USB 设备（键鼠/存储/串口等）经 WiFi 或以太网\n"
             "共享出去，电脑端用 USB/IP 客户端（Windows: usbip-win2；Linux: usbip）\n"
             "attach 到本机后即可像本地设备一样使用，服务器监听 TCP 3240。\n"
             "管理接口：\n"

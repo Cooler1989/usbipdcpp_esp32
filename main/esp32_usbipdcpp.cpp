@@ -5,7 +5,9 @@
 #include <thread>
 
 #include <nvs_flash.h>
+#include <esp_event.h>
 #include <esp_log.h>
+#include <esp_netif.h>
 #include <esp_system.h>
 #include <esp_pthread.h>
 #include <usb/usb_host.h>
@@ -21,6 +23,7 @@
 #include "esp32_handler/Esp32Server.h"
 
 #include "ConfigConsole.h"
+#include "EthernetConnection.h"
 #include "HttpConfigApi.h"
 #include "WifiConfigManager.h"
 #include "WifiConnection.h"
@@ -98,6 +101,14 @@ void init_all() {
          * and call esp_log_level_set() before esp_wifi_init() to improve the log level of the wifi module. */
         esp_log_level_set("wifi", static_cast<esp_log_level_t>(CONFIG_LOG_MAXIMUM_LEVEL));
     }
+
+    // WiFi 与以太网共用，只能创建一次
+    ESP_ERROR_CHECK(esp_netif_init());
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+
+    // 以太网先于 WiFi：P4 的 WiFi 要等板载 C6 应答，没有 C6 的板子会在那里耗
+    // 好几秒，别让有线网络跟着等。失败原因由 start 内部打印，不影响后续启动
+    EthernetConnection::instance().start();
 
     ESP_LOGI(TAG, "ESP_WIFI_MODE_STA");
 

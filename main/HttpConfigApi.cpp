@@ -10,6 +10,7 @@
 #include <esp_wifi.h>
 
 #include "esp32_handler/Esp32Server.h"
+#include "EthernetConnection.h"
 #include "WifiConfigManager.h"
 #include "WifiConnection.h"
 #include "sdkconfig.h"
@@ -204,10 +205,13 @@ esp_err_t HttpConfigApi::handle_get_status(httpd_req_t *req)
     // 转义时单字节膨胀到 6 倍（最坏 31*6*2 + 固定部分 ≈ 550 字节）
     // 字符串字段一律在拼接处就地转义（改成预先转义过的变量极易被再转一次，
     // 显示出来就多一层反斜杠）：每个值只过一次 json_escape，一次都不能多
+    // eth_*：与 connected/ip（只指 WiFi）分开报，两个接口可以同时在线
+    const std::string eth_ip = EthernetConnection::instance().ip_str();
     char body[768];
     const int body_len = std::snprintf(body, sizeof(body),
                   "{\"connected\":%s,\"ssid\":\"%s\",\"ip\":\"%s\",\"console_tx\":%d,\"console_rx\":%d,"
-                  "\"ap_active\":%s,\"ap_ssid\":\"%s\",\"ap_auth\":%s,\"wifi_auth\":%s,\"work_mode\":\"%s\"}",
+                  "\"ap_active\":%s,\"ap_ssid\":\"%s\",\"ap_auth\":%s,\"wifi_auth\":%s,\"work_mode\":\"%s\","
+                  "\"eth_connected\":%s,\"eth_ip\":\"%s\"}",
                   manager.is_connected() ? "true" : "false",
                   json_escape(manager.ssid()).c_str(), json_escape(manager.ip_str()).c_str(),
                   console_tx, console_rx,
@@ -215,7 +219,8 @@ esp_err_t HttpConfigApi::handle_get_status(httpd_req_t *req)
                   json_escape(manager.ap_ssid()).c_str(),
                   manager.ap_password().empty() ? "false" : "true",
                   manager.password().empty() ? "false" : "true",
-                  WifiConfigManager::work_mode_name(manager.work_mode()));
+                  WifiConfigManager::work_mode_name(manager.work_mode()),
+                  eth_ip.empty() ? "false" : "true", eth_ip.c_str());
     if (body_len < 0 || static_cast<std::size_t>(body_len) >= sizeof(body)) {
         // 以后加字段或 SSID 全是待转义字符时可能顶到上限：宁可报错，也别把截断
         // 的非法 JSON 发给页面（那会让整页状态读不出来，比 500 更难排查）

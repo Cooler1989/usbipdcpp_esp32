@@ -158,6 +158,13 @@ public:
     bool should_start_provisioning_ap();
 
     /**
+     * @brief 有线网络可用时由配网看门狗调用：推迟救急热点，超时从此刻重新计
+     * @return true = 救急热点此刻不该开（开着的应关掉）；false = 不适用——期望
+     *         AP 模式（热点就是工作方式），或 WiFi 已连上/正在切换（各有流程收尾）
+     */
+    bool hold_fallback_ap();
+
+    /**
      * @brief 事件回调用：STA 已连上（拿到 IP）→ Connected
      */
     void note_sta_connected();

@@ -23,6 +23,47 @@ menu "Usbipdcpp WiFi Configuration"
 
 endmenu
 
+menu "Usbipdcpp Ethernet Configuration"
+    depends on IDF_TARGET_ESP32P4
+
+    config USBIPD_ETH_ENABLE
+        bool "Enable wired Ethernet (internal EMAC + IP101 PHY)"
+        depends on ETH_USE_ESP32_EMAC
+        default y
+        help
+            启用 P4 的有线以太网（DHCP），与 WiFi 可同时使用。默认引脚对应
+            ESP32-P4-Function-EV-Board 及接法相同的板子（如 Waveshare
+            ESP32-P4-ETH）。RMII 数据/时钟脚用 IDF 的 P4 默认值：
+            TX_EN=49 TXD0=34 TXD1=35 CRS_DV=28 RXD0=29 RXD1=30 REF_CLK=50。
+            板上没有以太网时启动会报一条警告后继续运行；这些 GPIO 另作他用时
+            请关闭本项。
+
+    if USBIPD_ETH_ENABLE
+
+        config USBIPD_ETH_PHY_ADDR
+            int "PHY address (-1 = auto-detect)"
+            range -1 31
+            default -1
+
+        config USBIPD_ETH_PHY_RST_GPIO
+            int "PHY reset GPIO (-1 = not connected)"
+            range -1 54
+            default 51
+
+        config USBIPD_ETH_MDC_GPIO
+            int "SMI MDC GPIO"
+            range 0 54
+            default 31
+
+        config USBIPD_ETH_MDIO_GPIO
+            int "SMI MDIO GPIO"
+            range 0 54
+            default 52
+
+    endif
+
+endmenu
+
 menu "Usbipdcpp Runtime Configuration"
 
     config USBIPD_CFG_CONSOLE_ENABLE

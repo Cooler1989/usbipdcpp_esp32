@@ -55,3 +55,13 @@ def opened():
         if d.st==0: return d
         d.close(); time.sleep(.1)
     raise AssertionError(f'import status {d.st}')
+def wait_ready(seconds):
+    """Wait until the server answers and lists a device (Ethernet is up before the server is)."""
+    end=time.time()+seconds
+    while time.time()<end:
+        try:
+            if devlist()[3]: return True
+        except (OSError,EOFError): pass
+        time.sleep(.3)
+    return False
+if __name__=='__main__': sys.exit(not wait_ready(60))

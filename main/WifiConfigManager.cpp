@@ -493,6 +493,19 @@ bool WifiConfigManager::should_start_provisioning_ap()
     return std::chrono::steady_clock::now() - state_since_ >= std::chrono::seconds(AP_FALLBACK_SECONDS);
 }
 
+bool WifiConfigManager::hold_fallback_ap()
+{
+    std::lock_guard lock(mutex_);
+    if (work_mode_ == WifiWorkMode::Ap ||
+        (state_ != WifiState::Connecting && state_ != WifiState::ApActive)) {
+        return false;
+    }
+    state_ = WifiState::Connecting;
+    // 不走 set_state_locked：它对"状态没变"不重置计时，而这里要的正是重新计时
+    state_since_ = std::chrono::steady_clock::now();
+    return true;
+}
+
 WifiConfigManager::WifiWorkMode WifiConfigManager::work_mode()
 {
     std::lock_guard lock(mutex_);

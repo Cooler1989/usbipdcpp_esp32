@@ -21,7 +21,7 @@
  *
  * 配网热点：STA 连续连不上（WifiConfigManager::AP_FALLBACK_SECONDS）时由看门狗
  * 拉起（APSTA，STA 继续后台重试），用户连上热点用浏览器配网，STA 一旦连上由
- * GOT_IP 事件关掉热点。
+ * GOT_IP 事件关掉热点。有线网络可用期间不开（见 EthernetConnection）。
  *
  * 单例：instance() 返回静态实例。
  */
@@ -34,8 +34,8 @@ public:
     WifiConnection &operator=(const WifiConnection &) = delete;
 
     /**
-     * @brief 初始化 netif/event loop/esp_wifi，注册事件回调，按已存配置连接，
-     *        并启动断线自动重连线程与配网看门狗（esp_wifi 初始化用 ESP_ERROR_CHECK，
+     * @brief 初始化 STA netif/esp_wifi，注册事件回调，按已存配置连接，并启动断线
+     *        自动重连线程与配网看门狗。须在 esp_netif_init 与默认事件循环创建之后调用（esp_wifi 初始化用 ESP_ERROR_CHECK，
      *        失败直接终止——WiFi 是主功能，起不来没有继续运行的意义）
      */
     esp_err_t start();

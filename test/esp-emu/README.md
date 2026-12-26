@@ -3,15 +3,13 @@
 Runs the P4 firmware in [esp-emu](https://github.com/espressif/esp-emulator) and tests the USB/IP
 server from this machine. No board is needed.
 
-esp-emu does not emulate a USB host or (without a second emulated chip) Wi-Fi, so the test build adds
-the `emu_test` component:
+The firmware's own Ethernet support provides the network. esp-emu does not emulate a USB host, so the
+test build adds the `emu_test` component. It replaces the lowest USB layer (`hcd_*`, using the
+linker's `--wrap`) with a simulated host controller and one high-speed device: a 1 MiB USB disk, bulk
+loopback, interrupt and isochronous endpoints. The ESP-IDF USB stack above it and this project's
+server run unmodified.
 
-- `hcd_sim.c` replaces the lowest USB layer (`hcd_*`, using the linker's `--wrap`) with a simulated host
-  controller and one high-speed device: a 1 MiB USB disk, bulk loopback, interrupt and isochronous
-  endpoints. The ESP-IDF USB stack above it and this project's server run unmodified.
-- `eth_up.c` starts the P4 Ethernet port (IP101 PHY, reset on GPIO 51).
-
-`build.sh` adds these to a copy in `work/` (ignored by git). Normal firmware builds are not affected.
+`build.sh` adds it to a copy in `work/` (ignored by git). Normal firmware builds are not affected.
 
 ## Running
 
@@ -32,7 +30,8 @@ first with `sudo modprobe vhci_hcd`. If a run is interrupted, check `usbip port`
 `client/leak.py` measures heap loss per connection. Start an emulator with `emu.sh` first:
 
 ```bash
-./emu.sh leak 3244 18084 5560 100 &     # wait for "ETH got ip" in work/leak.out
+./emu.sh leak 3244 18084 5560 100 &
+PORT=3244 python3 client/usbip_client.py    # waits until the server is ready
 PORT=3244 python3 client/leak.py work/leak.out
 ```
 
@@ -48,7 +47,7 @@ confirmed, is that the per-session `std::mutex` objects are never freed by this 
 
 ## Limits
 
-- No real USB hardware, signal timing, hubs or Wi-Fi. Speeds mean nothing for a real board.
+- No real USB hardware, signal timing, hubs, Ethernet hardware or Wi-Fi. Speeds mean nothing for a real board.
 - Data toggles follow a model written for this test. The simulated disk fails without the toggle fix,
   while the main README lists USB flash drives as working on real hardware, so the model may be
   stricter than real devices. Confirm on a board by re-attaching a USB drive several times.
