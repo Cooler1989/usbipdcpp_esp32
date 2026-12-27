@@ -772,19 +772,11 @@ int usbipdcpp::Esp32DeviceHandler::tweak_set_interface_cmd(const SetupPacket &se
 int usbipdcpp::Esp32DeviceHandler::tweak_set_configuration_cmd(const SetupPacket &setup_packet) {
     SPDLOG_DEBUG("tweak_set_configuration_cmd");
 
-    // SET_CONFIGURATION (sent on every attach) resets all device data toggles to DATA0, even for the
-    // current configuration. The host pipes live as long as the interface claim, so resync them too.
-    for (const auto &intf: handle_device.interfaces) {
-        for (const auto &ep: intf.current_endpoints()) {
-            if (ep.attributes != static_cast<std::uint8_t>(EndpointAttributes::Bulk) &&
-                ep.attributes != static_cast<std::uint8_t>(EndpointAttributes::Interrupt)) {
-                continue;
-            }
-            if (usb_host_endpoint_halt(native_handle, ep.address) == ESP_OK) {
-                reset_host_data_toggle(native_handle, ep.address);
-                usb_host_endpoint_clear(native_handle, ep.address);
-            }
-        }
+    // Sent on every attach, but the device is already in this configuration. Do not forward it: some devices
+    // reset their data toggles on it and some (FT2232H) do not, so either way one side could end up out of
+    // step and lose the first packet. Left alone, both sides stay in step from one session to the next.
+    if (setup_packet.value == handle_device.configuration_value) {
+        return 0;
     }
 
     // 不可以set_configuration，会device_busy
