@@ -170,7 +170,7 @@ void usbipdcpp::Esp32DeviceHandler::on_disconnection(error_code &ec) {
 void usbipdcpp::Esp32DeviceHandler::handle_unlink_seqnum(std::uint32_t unlink_seqnum, std::uint32_t cmd_seqnum) {
     if (device_removed_) [[unlikely]]
             return;
-    SPDLOG_INFO("handle_unlink_seqnum unlink_seqnum:{},cmd_seqnum:{}", unlink_seqnum, cmd_seqnum);
+    SPDLOG_DEBUG("handle_unlink_seqnum unlink_seqnum:{},cmd_seqnum:{}", unlink_seqnum, cmd_seqnum);
 
     bool found = false;
 
@@ -994,7 +994,7 @@ void usbipdcpp::Esp32DeviceHandler::transfer_callback(usb_transfer_t *trx) {
                     }
                     return;
                 }
-                SPDLOG_INFO("transfer seqnum {} canceled on endpoint {}", cb->seqnum, trx->bEndpointAddress);
+                SPDLOG_DEBUG("transfer seqnum {} canceled on endpoint {}", cb->seqnum, trx->bEndpointAddress);
                 break;
             }
             case USB_TRANSFER_STATUS_STALL: {
