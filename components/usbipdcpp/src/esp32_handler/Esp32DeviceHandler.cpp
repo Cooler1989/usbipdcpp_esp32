@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cstring>
+#include <esp_cache.h>
 #include <esp_idf_version.h>
 #include <esp_log.h>
+#include <soc/soc_caps.h>
 
 #include "usbipdcpp/Session.h"
 #include "usbipdcpp/protocol.h"
@@ -498,6 +500,14 @@ void usbipdcpp::Esp32DeviceHandler::receive_urb(
                  is_out ? "out" : "in");
     LATENCY_TRACK(*responder->latency_tracker(), seqnum,
                   "Esp32DeviceHandler::receive_urb submit");
+#if SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE
+    // The HCD only syncs IN buffers after the transfer. The heap may hand out memory whose old contents
+    // (e.g. network buffers) are still dirty in the cache; if evicted during the transfer they overwrite the
+    // received data. Drop those lines first. Control buffers are written back by the HCD.
+    if (!is_out && !is_control) {
+        ESP_ERROR_CHECK(esp_cache_msync(trx->data_buffer, trx->data_buffer_size, ESP_CACHE_MSYNC_FLAG_DIR_M2C));
+    }
+#endif
     esp_err_t err;
     if (is_control)
         err = usb_host_transfer_submit_control(host_client_handle, trx);

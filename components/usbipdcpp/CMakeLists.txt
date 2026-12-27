@@ -16,7 +16,8 @@ set(USBIPDCPP_ALL_SRC_FILES ${USBIPDCPP_ORIGIN_SRC_FILES} ${USBIPDCPP_ESP32_HAND
 
 idf_component_register(SRCS ${USBIPDCPP_ALL_SRC_FILES}
         INCLUDE_DIRS ${usbipdcpp_DIR}/include include
-        REQUIRES asio lwip sock_utils spdlog usb pthread)
+        REQUIRES asio lwip sock_utils spdlog usb pthread
+        PRIV_REQUIRES esp_mm)
 
 math(EXPR USBIPDCPP_MAX_TRANSFER_BUFFER_SIZE "2*1024*1024")
 
