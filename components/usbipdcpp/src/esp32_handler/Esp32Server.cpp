@@ -14,6 +14,11 @@
 #include "esp32_handler/tools.h"
 #include "usbipdcpp/utils/SmallVector.h"
 
+// ESP-IDF allocates a pthread rwlock on first use, and ~std::shared_mutex frees it only if this symbol exists
+// (see <shared_mutex> in the Espressif toolchain). ESP-IDF v5.5 does not define it, so every session leaked the
+// lock of its shared_mutex, mostly internal RAM. Weak, in case a later ESP-IDF brings its own definition.
+extern "C" __attribute__((weak)) void __esp_idf_pthread_rwlock_lazy_allocation() {}
+
 const char *usbipdcpp::Esp32Server::TAG = "esp32_uspipdcpp_server";
 
 namespace {
