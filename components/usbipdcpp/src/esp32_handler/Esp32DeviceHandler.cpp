@@ -503,9 +503,10 @@ void usbipdcpp::Esp32DeviceHandler::receive_urb(
 #if SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE
     // The HCD only syncs IN buffers after the transfer. The heap may hand out memory whose old contents
     // (e.g. network buffers) are still dirty in the cache; if evicted during the transfer they overwrite the
-    // received data. Drop those lines first. Control buffers are written back by the HCD.
+    // received data. Write those lines back first. Invalidating is not enough: ESP-IDF clears L2 before L1, so
+    // a dirty line evicted from L1 in between survives in L2. Control buffers are written back by the HCD.
     if (!is_out && !is_control) {
-        ESP_ERROR_CHECK(esp_cache_msync(trx->data_buffer, trx->data_buffer_size, ESP_CACHE_MSYNC_FLAG_DIR_M2C));
+        ESP_ERROR_CHECK(esp_cache_msync(trx->data_buffer, trx->data_buffer_size, ESP_CACHE_MSYNC_FLAG_DIR_C2M));
     }
 #endif
     esp_err_t err;
