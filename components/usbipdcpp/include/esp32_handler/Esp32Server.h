@@ -57,12 +57,22 @@ namespace usbipdcpp
 
         void remove_gone_device(usb_device_handle_t dev);
 
+        /**
+         * @brief Release and close the devices in gone_devices that no session uses any more.
+         *        The others stay in the list for the next call
+         */
+        void close_gone_devices();
+
         static void client_event_callback(const usb_host_client_event_msg_t* event_msg, void* arg);
 
         std::atomic<bool> should_exit_client_event_thread = false;
 
         //不可在这个线程发送网络包
         std::thread client_event_thread;
+
+        // Unplugged devices that still have to be closed. Only used by the client event thread,
+        // and by stop() after it has ended
+        std::vector<usb_device_handle_t> gone_devices;
 
         std::map<std::uint8_t, usb_device_handle_t> host_devices;
         std::shared_mutex all_host_devices_mutex;

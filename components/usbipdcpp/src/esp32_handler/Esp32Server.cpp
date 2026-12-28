@@ -132,40 +132,8 @@ void usbipdcpp::Esp32Server::client_event_callback(const usb_host_client_event_m
         spdlog::info("A device with handle {} has gone", static_cast<void *>(event_msg->dev_gone.dev_hdl));
         this_server->remove_gone_device(event_msg->dev_gone.dev_hdl);
 
-        // 无需等待 session 线程退出：usbh 在 DEV_GONE 消息进入 client 队列
-        // 之前已把所有传输回调派发完毕（usbh_process 动作顺序 EPn_HALT_FLUSH
-        // 先于 PROP_GONE_EVT，回调先于 device_removed_ 置位完成），session 的
-        // 传输侧已无活动，其退出路径不触碰 usb 句柄。此处的 release/close 是
-        // ESP-IDF 对 DEV_GONE 事件的标准清理流程
-
-        const usb_config_desc_t *active_config_desc = nullptr;
-        auto err = usb_host_get_active_config_descriptor(event_msg->dev_gone.dev_hdl, &active_config_desc);
-        if (err == ESP_OK) {
-            spdlog::info("尝试释放{}的所有接口", static_cast<void *>(event_msg->dev_gone.dev_hdl));
-            for (auto interface_number: collect_interface_numbers(active_config_desc)) {
-                // release 的第三参数是 bInterfaceNumber（接口号），
-                // 跳号接口用数组下标会释放错误的接口
-                err = usb_host_interface_release(this_server->host_client_handle, event_msg->dev_gone.dev_hdl,
-                                                 interface_number);
-                if (err != ESP_OK) {
-                    SPDLOG_ERROR("释放设备接口{}时出错: {}", interface_number, esp_err_to_name(err));
-                }
-            }
-
-            err = usb_host_device_close(this_server->host_client_handle, event_msg->dev_gone.dev_hdl);
-            if (err != ESP_OK) {
-                SPDLOG_ERROR("Failed to close USB device handle {}: {}",
-                             static_cast<void *>(event_msg->dev_gone.dev_hdl),
-                             esp_err_to_name(err));
-            }
-            else {
-                spdlog::info("成功关闭device句柄{}", static_cast<void *>(event_msg->dev_gone.dev_hdl));
-            }
-        }
-        else {
-            SPDLOG_ERROR("无法获取设备活动配置描述符：{}", esp_err_to_name(err));
-        }
-
+        // Closed by the event loop once no session uses it any more, see close_gone_devices()
+        this_server->gone_devices.push_back(event_msg->dev_gone.dev_hdl);
     }
 }
 
@@ -436,17 +404,14 @@ usbipdcpp::error_code usbipdcpp::Esp32Server::start(asio::ip::tcp::endpoint &ep)
                 try {
                     SPDLOG_INFO("启动一个client event handle的事件循环线程");
                     while (!should_exit_client_event_thread) {
-                        auto ret = usb_host_client_handle_events(host_client_handle,pdMS_TO_TICKS(10000));
-                        if (ret == ESP_OK) [[likely]]
-                                continue;
-                        else if (ret == ESP_ERR_TIMEOUT) {
-                            // SPDLOG_WARN("usb_host_client_handle_events timeout");
-                            continue;
-                        }
-                        else [[unlikely]] {
+                        // Poll quickly while a removed device still waits to be closed
+                        const auto timeout_ms = gone_devices.empty() ? 10000 : 20;
+                        auto ret = usb_host_client_handle_events(host_client_handle, pdMS_TO_TICKS(timeout_ms));
+                        if (ret != ESP_OK && ret != ESP_ERR_TIMEOUT) [[unlikely]] {
                             SPDLOG_ERROR("usb_host_client_handle_events发生错误：{}", esp_err_to_name(ret));
                             break;
                         }
+                        close_gone_devices();
                     }
                     SPDLOG_TRACE("退出client event事件循环");
                 } catch (const std::exception &e) {
@@ -488,6 +453,8 @@ void usbipdcpp::Esp32Server::stop() {
         client_event_thread.join();
         spdlog::info("client handle事件线程结束");
     }
+    // All sessions and the event thread have ended, so nothing uses removed devices any more
+    close_gone_devices();
 
     {
         // 先取 all_host_devices_mutex 再取 devices_mutex，与 client_event_callback
@@ -558,6 +525,48 @@ void usbipdcpp::Esp32Server::stop() {
 }
 
 usbipdcpp::Esp32Server::~Esp32Server() {
+}
+
+void usbipdcpp::Esp32Server::close_gone_devices() {
+    std::erase_if(gone_devices, [this](usb_device_handle_t dev) {
+        {
+            // A session may still be submitting transfers with this handle. It leaves the list only after
+            // on_disconnection() has returned, from then on nobody touches the handle.
+            std::shared_lock lock(server.get_devices_mutex());
+            for (const auto &[busid, device]: server.get_using_devices()) {
+                if (auto handler = std::dynamic_pointer_cast<Esp32DeviceHandler>(device->handler);
+                    handler && handler->native_handle == dev) {
+                    return false;
+                }
+            }
+        }
+
+        const usb_config_desc_t *config_desc = nullptr;
+        auto err = usb_host_get_active_config_descriptor(dev, &config_desc);
+        if (err == ESP_OK) {
+            for (auto interface_number: collect_interface_numbers(config_desc)) {
+                err = usb_host_interface_release(host_client_handle, dev, interface_number);
+                // NOT_FOUND: never claimed, or released by an earlier attempt
+                if (err != ESP_OK && err != ESP_ERR_NOT_FOUND) {
+                    SPDLOG_WARN("释放设备接口{}时出错，稍后重试: {}", interface_number, esp_err_to_name(err));
+                    return false;
+                }
+            }
+        }
+        else {
+            SPDLOG_ERROR("无法获取设备活动配置描述符：{}", esp_err_to_name(err));
+        }
+
+        // The port accepts no new device until this one is closed, so giving up here would block it for good
+        err = usb_host_device_close(host_client_handle, dev);
+        if (err != ESP_OK) {
+            SPDLOG_WARN("Failed to close USB device handle {}, will retry: {}", static_cast<void *>(dev),
+                        esp_err_to_name(err));
+            return err != ESP_ERR_INVALID_STATE;
+        }
+        spdlog::info("成功关闭device句柄{}", static_cast<void *>(dev));
+        return true;
+    });
 }
 
 void usbipdcpp::Esp32Server::remove_gone_device(usb_device_handle_t dev) {
