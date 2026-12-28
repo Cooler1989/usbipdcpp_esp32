@@ -42,12 +42,14 @@ PORT=3244 python3 client/leak.py work/leak.out
 | `proto` | 23 of 27 | 27 of 27 |
 | `kernel` | disk never appears | all pass, 6 of 6 re-attaches |
 
-Known and not fixed: each attach/detach loses roughly 230 bytes of heap. The suspected cause, not
-confirmed, is that the per-session `std::mutex` objects are never freed by this toolchain.
+The roughly 230 bytes of heap that each attach/detach used to lose came from `std::shared_mutex`
+and are fixed in `Esp32Server.cpp`.
 
 ## Limits
 
 - No real USB hardware, signal timing, hubs, Ethernet hardware or Wi-Fi. Speeds mean nothing for a real board.
-- Data toggles follow a model written for this test. The simulated disk fails without the toggle fix,
-  while the main README lists USB flash drives as working on real hardware, so the model may be
-  stricter than real devices. Confirm on a board by re-attaching a USB drive several times.
+- Data toggles follow a model written for this test, where the device resets its toggles on
+  SET_CONFIGURATION. An FT2232H on a real ESP32-P4 does not. The firmware handles both by not forwarding
+  the repeated request. A USB drive has not been tried on a board with this change.
+- CPU cache effects are not emulated. Stale cache lines overwriting received USB data only showed up on
+  a real ESP32-P4.
